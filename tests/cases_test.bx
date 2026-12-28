@@ -1,0 +1,57 @@
+/*
+  4,000 random secrets with the codes and links that Go's pquerna/otp and Rust's
+  totp-rs make of them (tools/).
+*/
+
+import fs
+import json
+import otp
+import time
+
+private type Case {
+  kind: String
+  secret: String
+  hash: String
+  digits: Int
+  steam: Bool
+  period: Int
+  at: Int
+  code: String
+  issuer: String
+  account: String
+  link: String
+}
+
+private fn compare(file: String) -> ! {
+  var n = 0
+  for line in fs.read("tests/data/{file}")?.trim().split("\n") {
+    let c: Case = json.decode(line)
+
+    // The code, with everything taken from the link.
+    let link = otp.read_link(c.link)
+    assert_eq(link.issuer, c.issuer)
+    assert_eq(link.account, c.account)
+    assert_eq(link.secret.to_text(), c.secret)
+    assert_eq("{link.kind} {link.settings.hash} {link.settings.digits} {link.settings.period}", "{c.kind} {c.hash} {c.digits} {c.period}")
+    assert_eq(link.settings.signs == otp.Steam, c.steam)
+    if c.kind == "hotp" {
+      assert_eq(link.hotp()?.code(c.at), c.code)
+    } else {
+      assert_eq(link.totp()?.code(time.from_unix(c.at)), c.code)
+    }
+
+    // Our own link says the same.
+    let again = otp.read_link(link.to_text()?)
+    assert_eq(json.encode([again.issuer, again.account, again.secret.to_text(), "{again.kind} {again.settings.hash} {again.settings.digits} {again.settings.period} {again.settings.signs}"]), json.encode([c.issuer, c.account, c.secret, "{c.kind} {c.hash} {c.digits} {c.period} {c.steam ? "steam" : "digits"}"]))
+    n++
+  }
+  assert_eq(n, 2000)
+}
+
+fn test_as_in_go() -> ! {
+  compare("go.jsonl")
+}
+
+fn test_as_in_rust() -> ! {
+  compare("rust.jsonl")
+}

@@ -1,0 +1,6 @@
+{
+  "name": "otp_examples",
+  "dependencies": {
+    "otp": ".."
+  }
+}

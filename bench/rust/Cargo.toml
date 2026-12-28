@@ -1,0 +1,11 @@
+[package]
+name = "bench"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+totp-rs = { version = "5", features = ["otpauth"] }
+
+[profile.release]
+lto = true
+codegen-units = 1

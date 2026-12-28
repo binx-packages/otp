@@ -1,0 +1,73 @@
+/*
+  codes/totp.bx: codes by time, RFC 6238. An inner part of the otp package: use
+  `import otp`.
+*/
+
+import codes.maker
+import codes.secret.{Secret}
+import codes.settings.{Settings}
+import time
+
+// Codes that change with time, as the apps on phones show.
+type Totp {
+  private key: Secret
+  private how: Settings
+
+  // The code of a moment.
+  fn code(self, at: time.Time) -> String {
+    maker.code(self.key.to_bytes(), self.step(at), self.how)
+  }
+
+  // The code of now.
+  fn now(self) -> String {
+    self.code(time.now())
+  }
+
+  /*
+    Whether a code is right now. It gives the step of the code: store it, and
+    give it as `used` the next time, so that nobody uses the code again. 0:
+    none was used yet. `none`: the code is wrong, too old, or used.
+  */
+  fn check(self, code: String, used: Int) -> Int? {
+    self.check_at(code, used, time.now())
+  }
+
+  fn check_at(self, code: String, used: Int, at: time.Time) -> Int? {
+    let now = self.step(at)
+    let from = now - self.how.drift
+    let found = maker.find(self.key.to_bytes(), code, from < 0 ? 0 : from, now + self.how.drift, self.how)
+    if found < 0 or found <= used {
+      return none
+    }
+    found
+  }
+
+  // The number of a moment's code: the periods since 1970.
+  fn step(self, at: time.Time) -> Int {
+    let seconds = at.unix()
+    seconds < 0 ? 0 : seconds / self.how.period
+  }
+
+  // How long the code of a moment is still the one that is shown, in seconds.
+  fn seconds_left(self, at: time.Time) -> Int {
+    let seconds = at.unix()
+    seconds < 0 ? self.how.period - seconds : self.how.period - seconds % self.how.period
+  }
+
+  fn settings(self) -> Settings {
+    self.how
+  }
+
+  fn secret(self) -> Secret {
+    self.key
+  }
+}
+
+fn totp(key: Secret, how: Settings) -> Totp! {
+  how.check()?
+  Totp(key, how)
+}
+
+fn of(key: Secret) -> Totp {
+  Totp(key, Settings())
+}

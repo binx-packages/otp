@@ -1,0 +1,54 @@
+/*
+  codes/settings.bx: how codes are made and checked. An inner part of the otp
+  package: use `import otp`.
+*/
+
+// What the codes are calculated with. Many phones only know Sha1, whatever the
+// link says.
+enum Hash {
+  Sha1 = "SHA1"
+  Sha256 = "SHA256"
+  Sha512 = "SHA512"
+}
+
+// How a code looks.
+enum Signs {
+  Digits = "digits"
+  Steam = "steam" // 5 letters and digits, for Steam
+}
+
+// The defaults are what every app on a phone understands.
+type Settings {
+  hash: Hash = Sha1
+
+  // Of a code: 6 to 8. Codes for Steam always have 5 signs.
+  digits: Int = 6
+  signs: Signs = Digits
+
+  // For codes by time: a new one after so many seconds, 1 to 3600.
+  period: Int = 30
+
+  // For codes by time: so many codes before and after are taken too, for a
+  // clock that is wrong and for slow fingers. 0 to 10.
+  drift: Int = 1
+
+  // For codes by a counter: so many codes further on are taken too, for codes
+  // that were asked for and not used. 0 to 100.
+  ahead: Int = 10
+
+  // Whether everything is in its limits.
+  fn check(self) -> ! {
+    if self.signs == Digits and (self.digits < 6 or self.digits > 8) {
+      return Invalid("otp: a code has 6 to 8 digits, not {self.digits}")
+    }
+    if self.period < 1 or self.period > 3600 {
+      return Invalid("otp: a new code comes after 1 to 3600 seconds, not {self.period}")
+    }
+    if self.drift < 0 or self.drift > 10 {
+      return Invalid("otp: the drift is 0 to 10 codes, not {self.drift}")
+    }
+    if self.ahead < 0 or self.ahead > 100 {
+      return Invalid("otp: from 0 to 100 codes ahead, not {self.ahead}")
+    }
+  }
+}

@@ -1,0 +1,129 @@
+// Checking codes: what is taken, and what isn't.
+
+import otp
+import time
+
+let SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+private fn at(seconds: Int) -> time.Time {
+  time.from_unix(1_800_000_000 + seconds)
+}
+
+private fn codes(s: otp.Settings) -> otp.Totp! {
+  otp.totp_with(otp.secret(SECRET)?, s)
+}
+
+fn test_the_code_of_now() -> ! {
+  let t = otp.totp(otp.secret(SECRET)?)
+  let code = t.now()
+  assert_eq(code.len(), 6)
+  let step = t.check(code, 0) ?? -1
+  assert(t.step(time.now()) - step <= 1, "{step}")
+  assert_eq(t.check(code, step) ?? -1, -1)
+}
+
+fn test_a_code_is_good_for_once() -> ! {
+  let t = codes(otp.Settings())
+  let code = t.code(at(0))
+  let step = t.check_at(code, 0, at(5)) ?? -1
+  assert_eq(step, 60_000_000)
+
+  // Again, or one from before it: no.
+  assert_eq(t.check_at(code, step, at(6)) ?? -1, -1)
+  assert_eq(t.check_at(t.code(at(-30)), step, at(7)) ?? -1, -1)
+  assert_eq(t.check_at(t.code(at(30)), step, at(31)) ?? -1, step + 1)
+}
+
+fn test_the_drift() -> ! {
+  for drift in 0..4 {
+    let t = codes(otp.Settings(drift: drift))
+    for away in -5..6 {
+      let right = t.check_at(t.code(at(30 * away)), 0, at(0)) ?? -1
+      let near = away >= -drift and away <= drift
+      assert_eq(right, near ? 60_000_000 + away : -1)
+    }
+  }
+}
+
+// A wrong code is wrong whatever was stored, also something that makes no sense.
+fn test_wrong_codes() -> ! {
+  let t = codes(otp.Settings())
+  let right = t.code(at(0))
+  let other = right == "000000" ? "000001" : "000000"
+  for used in [-1 << 62, -100, -1, 0, 1 << 62] {
+    for wrong in ["", " ", other, right.slice(0, 5), "{right}0", "{right}\0", "1".repeat(1000), "١٢٣٤٥٦", "é"] {
+      assert_eq(t.check_at(wrong, used, at(0)) ?? -7, -7)
+    }
+  }
+}
+
+fn test_as_people_type_it() -> ! {
+  let t = codes(otp.Settings())
+  let code = t.code(at(0))
+  for typed in [" {code}", "{code}\n", "{code.slice(0, 3)} {code.slice(3, 6)}", "{code.slice(0, 3)}-{code.slice(3, 6)}"] {
+    assert_eq(t.check_at(typed, 0, at(0)) ?? -1, 60_000_000)
+  }
+  let steam = codes(otp.Settings(signs: otp.Steam))
+  let signs = steam.code(at(0))
+  assert_eq(signs.len(), 5)
+  assert_eq(steam.check_at(signs.lower(), 0, at(0)) ?? -1, 60_000_000)
+}
+
+fn test_steps_and_seconds() -> ! {
+  let t = codes(otp.Settings(period: 60))
+  assert_eq(t.step(at(59)), 30_000_000)
+  assert_eq(t.seconds_left(at(0)), 60)
+  assert_eq(t.seconds_left(at(59)), 1)
+  assert_eq(t.settings().period, 60)
+  assert_eq(t.secret().to_text(), SECRET)
+
+  // Before 1970 the clock is wrong: the first code, and no crash.
+  let early = time.from_unix(-10)
+  assert_eq(t.step(early), 0)
+  assert_eq(t.seconds_left(early), 70)
+  assert_eq(t.check_at(t.code(early), 0, early) ?? -1, -1)
+}
+
+fn test_settings_have_limits() -> ! {
+  for s in [otp.Settings(digits: 5), otp.Settings(digits: 9), otp.Settings(period: 0), otp.Settings(period: 3601), otp.Settings(drift: -1), otp.Settings(drift: 11), otp.Settings(ahead: -1), otp.Settings(ahead: 101)] {
+    match codes(s) {
+      ok(_) -> assert(false, "taken")
+      err(e) -> assert(e.message.starts_with("otp: "))
+    }
+    match otp.hotp_with(otp.secret(SECRET)?, s) {
+      ok(_) -> assert(false, "taken")
+      err(_) -> {}
+    }
+  }
+}
+
+// ================================================================ by a counter
+
+fn test_a_counter_goes_on() -> ! {
+  let h = otp.hotp(otp.secret(SECRET)?)
+  assert_eq(h.check(h.code(5), 5) ?? -1, 6)
+  assert_eq(h.check(h.code(5), 6) ?? -1, -1)
+
+  // Ten were asked for and not used.
+  assert_eq(h.check(h.code(15), 5) ?? -1, 16)
+  assert_eq(h.check(h.code(16), 5) ?? -1, -1)
+
+  let strict = otp.hotp_with(otp.secret(SECRET)?, otp.Settings(ahead: 0))
+  assert_eq(strict.check(h.code(6), 5) ?? -1, -1)
+  assert_eq(strict.settings().ahead, 0)
+  assert_eq(strict.secret().to_text(), SECRET)
+
+  // Numbers that make no sense.
+  assert_eq(h.check(h.code(0), -5) ?? -1, 1)
+  assert_eq(h.check("nothing", 9_223_372_036_854_775_807) ?? -1, -1)
+}
+
+fn test_two_codes_find_a_lost_counter() -> ! {
+  let h = otp.hotp(otp.secret(SECRET)?)
+  assert_eq(h.resync(h.code(700), h.code(701), 5, 1000) ?? -1, 702)
+  assert_eq(h.resync(h.code(700), h.code(702), 5, 1000) ?? -1, -1)
+  assert_eq(h.resync(h.code(700), h.code(701), 5, 100) ?? -1, -1)
+
+  // However many somebody asks for.
+  assert_eq(h.resync(h.code(20_000), h.code(20_001), 5, 1 << 60) ?? -1, -1)
+}

@@ -1,0 +1,10 @@
+otp, a BinX package
+Copyright 2026 Israel Pereira and the BinX contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Used by the tests only, and made by programs in tools/: tests/data/go.jsonl
+holds codes and links that github.com/pquerna/otp makes of random secrets, and
+tests/data/rust.jsonl those of the Rust crate totp-rs 5. No code of these is in
+this product. The numbers in tests/standards_test.bx come from RFC 4226 and
+RFC 6238.

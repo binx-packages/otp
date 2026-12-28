@@ -1,0 +1,69 @@
+/*
+  Somebody turns on codes, signs in, and loses the phone:
+  `binx run examples/sign_in.bx`. The phone here is a few lines of this program.
+*/
+
+import otp
+import time
+
+type User {
+  email: String
+  secret: String // encrypted, in a real program
+  used: Int      // the step of the last code
+  paper: List[String]
+}
+
+// The page with the QR code gives this link, and asks for a first code.
+fn turn_on(email: String) -> otp.Link {
+  otp.link("Café Olympico", email, otp.new_secret())
+}
+
+// The user as it is to be stored after a code, right or wrong.
+fn sign_in(user: User, code: String) -> User! {
+  match otp.totp(otp.secret(user.secret)?).check(code, user.used) {
+    some(step) -> {
+      print("  {code}: welcome")
+      var after = user
+      after.used = step
+      after
+    }
+    none -> {
+      print("  {code}: no")
+      user
+    }
+  }
+}
+
+fn main() -> ! {
+  let link = turn_on("marie@example.com")
+  print("For the QR code: {link.to_text()?}")
+  print("To type by hand: {link.secret.grouped()}")
+
+  // The phone reads the link.
+  let phone = otp.read_link(link.to_text()?)?.totp()
+
+  let codes = otp.recovery_codes(3)
+  print("For paper: {codes.join(" ")}")
+  var user = User("marie@example.com", link.secret.to_text(), 0, [])
+  for code in codes {
+    user.paper.push(otp.recovery_hash(code))
+  }
+
+  print("The code of the phone, twice, and one that is made up:")
+  let code = phone.now()
+  user = sign_in(user, code)
+  user = sign_in(user, code)
+  user = sign_in(user, "12345")
+  print("The next one comes in {phone.seconds_left(time.now())} seconds.")
+
+  print("Without the phone, twice:")
+  for i in 0..2 {
+    match otp.find_recovery(codes[1], user.paper) {
+      some(place) -> {
+        let _ = user.paper.remove_at(place)
+        print("  welcome, {user.paper.len()} codes left")
+      }
+      none -> print("  no")
+    }
+  }
+}

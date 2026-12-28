@@ -1,0 +1,72 @@
+/*
+  codes/maker.bx: one code from a secret and a number, and the comparison of
+  codes. An inner part of the otp package: use `import otp`.
+
+  RFC 4226. The arithmetic of the hash is `crypto`'s.
+*/
+
+import codes.settings.{Settings}
+import crypto
+
+let STEAM = "23456789BCDFGHJKMNPQRTVWXY"
+
+// The code for one number: a counter, or the time in periods.
+fn code(key: Bytes, number: Int, s: Settings) -> String {
+  let message = eight_bytes(number)
+  let mac = match s.hash {
+    Sha1 -> crypto.hmac_sha1(key, message)
+    Sha256 -> crypto.hmac_sha256(key, message)
+    Sha512 -> crypto.hmac_sha512(key, message)
+  }
+
+  // The last four bits say where the 31 bits of the code are.
+  let at = mac.byte(mac.len() - 1) & 15
+  let value = (mac.byte(at) & 127) << 24 | mac.byte(at + 1) << 16 | mac.byte(at + 2) << 8 | mac.byte(at + 3)
+  if s.signs == settings.Steam {
+    return steam(value)
+  }
+  let size = s.digits == 6 ? 1_000_000 : s.digits == 7 ? 10_000_000 : 100_000_000
+
+  // With a 1 in front, to keep the zeros.
+  "{size + value % size}".slice(1, s.digits + 1)
+}
+
+private fn steam(value: Int) -> String {
+  var left = value
+  var out = ""
+  for i in 0..5 {
+    out = "{out}{STEAM.slice(left % 26, left % 26 + 1)}"
+    left /= 26
+  }
+  out
+}
+
+private fn eight_bytes(number: Int) -> Bytes {
+  var out: List[Byte] = List.filled(8, 0)
+  for i in 0..8 {
+    out[i] = number >> (56 - 8 * i) & 255
+  }
+  out.to_bytes()
+}
+
+// The number from `first` to `last` whose code this is. -1: none. It always
+// makes all the codes and compares all their signs, so the time it takes says
+// nothing about them.
+fn find(key: Bytes, typed: String, first: Int, last: Int, s: Settings) -> Int {
+  let given = cleaned(typed, s).to_bytes()
+  var found = -1
+  for number in first..last + 1 {
+    let same = crypto.equal(code(key, number, s).to_bytes(), given)
+    found = same ? number : found
+  }
+  found
+}
+
+// As people type it: "123 456", "123-456", and small letters for Steam.
+fn cleaned(typed: String, s: Settings) -> String {
+  if typed.len() > 40 {
+    return ""
+  }
+  let clean = typed.replace(" ", "").replace("-", "").trim()
+  s.signs == settings.Steam ? clean.upper() : clean
+}

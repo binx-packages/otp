@@ -1,0 +1,45 @@
+// The numbers of RFC 4226 (HOTP, appendix D) and RFC 6238 (TOTP, appendix B).
+
+import otp
+import time
+
+let KEY = "12345678901234567890"
+
+fn test_rfc_4226() -> ! {
+  let codes = otp.hotp(otp.secret_from_bytes(KEY.to_bytes())?)
+  let expected = ["755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489"]
+  for i in 0..10 {
+    assert_eq(codes.code(i), expected[i])
+    assert_eq(codes.check(expected[i], i) ?? -1, i + 1)
+  }
+}
+
+fn test_rfc_6238() -> ! {
+  // The secret goes on as long as the hash.
+  let long = KEY.repeat(4)
+  let table = [
+    ["59", "94287082", "46119246", "90693936"],
+    ["1111111109", "07081804", "68084774", "25091201"],
+    ["1111111111", "14050471", "67062674", "99943326"],
+    ["1234567890", "89005924", "91819424", "93441116"],
+    ["2000000000", "69279037", "90698825", "38618901"],
+    ["20000000000", "65353130", "77737706", "47863826"]
+  ]
+  for row in table {
+    let seconds = row[0].to_int() ?? 0
+    for i in 0..3 {
+      let hash = i == 0 ? otp.Sha1 : i == 1 ? otp.Sha256 : otp.Sha512
+      let size = i == 0 ? 20 : i == 1 ? 32 : 64
+      let key = otp.secret_from_bytes(long.slice(0, size).to_bytes())
+      let s = otp.Settings(hash: hash, digits: 8)
+
+      // A code by time is the code of a counter, the periods since 1970.
+      assert_eq(otp.hotp_with(key, s)?.code(seconds / 30), row[i + 1])
+
+      // The last moment is in 2603, and BinX's Time ends in 2262.
+      if seconds < 9_000_000_000 {
+        assert_eq(otp.totp_with(key, s)?.code(time.from_unix(seconds)), row[i + 1])
+      }
+    }
+  }
+}

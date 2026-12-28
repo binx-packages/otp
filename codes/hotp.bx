@@ -1,0 +1,74 @@
+/*
+  codes/hotp.bx: codes by a counter, RFC 4226. An inner part of the otp package:
+  use `import otp`.
+*/
+
+import codes.maker
+import codes.secret.{Secret}
+import codes.settings.{Settings}
+
+let MOST_COUNTER = 1 << 60
+
+// Codes that change each time one is asked for, as some small devices show.
+type Hotp {
+  private key: Secret
+  private how: Settings
+
+  fn code(self, counter: Int) -> String {
+    maker.code(self.key.to_bytes(), counter, self.how)
+  }
+
+  // Whether a code is the one of `counter`, or of a few after it. It gives the
+  // counter to store for the next time, one after the code's; so no code is
+  // taken twice. `none`: wrong.
+  fn check(self, code: String, counter: Int) -> Int? {
+    let from = within(counter)
+    let found = maker.find(self.key.to_bytes(), code, from, from + self.how.ahead, self.how)
+    if found < 0 {
+      return none
+    }
+    found + 1
+  }
+
+  /*
+    For a device that is too far ahead: two codes, one after the other, are
+    looked for in the next `most` ones, up to 10,000. It gives the counter to
+    store.
+  */
+  fn resync(self, first: String, second: String, counter: Int, most: Int) -> Int? {
+    let from = within(counter)
+    let last = from + (most > 10_000 ? 10_000 : most)
+    var at = from
+    while at < last {
+      // One code alone is there by chance too often, among so many.
+      let one = maker.find(self.key.to_bytes(), first, at, at, self.how)
+      if one >= 0 and maker.find(self.key.to_bytes(), second, at + 1, at + 1, self.how) >= 0 {
+        return at + 2
+      }
+      at++
+    }
+    none
+  }
+
+  fn settings(self) -> Settings {
+    self.how
+  }
+
+  fn secret(self) -> Secret {
+    self.key
+  }
+}
+
+// A counter with room for the ones after it.
+private fn within(counter: Int) -> Int {
+  counter < 0 ? 0 : counter > MOST_COUNTER ? MOST_COUNTER : counter
+}
+
+fn hotp(key: Secret, how: Settings) -> Hotp! {
+  how.check()?
+  Hotp(key, how)
+}
+
+fn of(key: Secret) -> Hotp {
+  Hotp(key, Settings())
+}

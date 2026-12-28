@@ -1,0 +1,177 @@
+/*
+  links/link.bx: otpauth:// links, which a phone reads from a QR code. An inner
+  part of the otp package: use `import otp`.
+
+  They have no standard; this follows what Google Authenticator wrote down:
+  otpauth://totp/Issuer:account?secret=...&issuer=...
+*/
+
+import codes.hotp.{Hotp}
+import codes.secret.{Secret}
+import codes.settings.{Hash, Settings, Signs}
+import codes.totp.{Totp}
+import url
+
+let MOST = 2000
+
+enum Kind {
+  ByTime = "totp"
+  ByCounter = "hotp"
+}
+
+// What a link says. `otp.read_link` reads one, `otp.link` makes one.
+type Link {
+  // Whose codes these are: "Café Olympico". May be empty.
+  issuer: String
+
+  // Who signs in there: "marie@example.com".
+  account: String
+  secret: Secret
+  kind: Kind = ByTime
+  settings: Settings = Settings()
+
+  // For codes by a counter: the first one to use.
+  counter: Int = 0
+
+  // The link. What every app takes for granted isn't in it, so that its QR
+  // code stays small. `drift` and `ahead` have no place in a link.
+  fn to_text(self) -> String! {
+    self.settings.check()?
+    for name in [self.issuer, self.account] {
+      if name.len() > 200 or name.contains(":") or not is_line(name) {
+        return Invalid("otp: the names in a link have up to 200 letters, no \":\" and no line ends")
+      }
+    }
+    if self.account == "" {
+      return Invalid("otp: a link needs an account")
+    }
+
+    let issuer = url.encode(self.issuer)
+    let label = self.issuer == "" ? "" : "{issuer}:"
+    var out = "otpauth://{self.kind}/{label}{url.encode(self.account)}?secret={self.secret.to_text()}"
+    if self.issuer != "" {
+      out = "{out}&issuer={issuer}"
+    }
+    if self.settings.hash != settings.Sha1 {
+      out = "{out}&algorithm={self.settings.hash}"
+    }
+    if self.settings.signs == settings.Steam {
+      out = "{out}&digits=5&encoder=steam"
+    } else if self.settings.digits != 6 {
+      out = "{out}&digits={self.settings.digits}"
+    }
+    if self.kind == ByCounter {
+      return "{out}&counter={self.counter < 0 ? 0 : self.counter}"
+    }
+    self.settings.period == 30 ? out : "{out}&period={self.settings.period}"
+  }
+
+  fn totp(self) -> Totp! {
+    if self.kind != ByTime {
+      return Invalid("otp: the link is for codes by a counter: use hotp()")
+    }
+    totp.totp(self.secret, self.settings)
+  }
+
+  fn hotp(self) -> Hotp! {
+    if self.kind != ByCounter {
+      return Invalid("otp: the link is for codes by time: use totp()")
+    }
+    hotp.hotp(self.secret, self.settings)
+  }
+}
+
+private fn is_line(text: String) -> Bool {
+  for i in 0..text.len() {
+    if text.byte(i) < 32 or text.byte(i) == 127 {
+      return false
+    }
+  }
+  true
+}
+
+// ================================================================ reading
+
+fn read(text: String) -> Link! {
+  if text.len() > MOST {
+    return Invalid("otp: a link of {text.len()} letters")
+  }
+  let clean = text.trim()
+  let parts = clean.split("://")
+  if parts.len() < 2 or parts[0].lower() != "otpauth" {
+    return Invalid("otp: the link doesn't start with otpauth://")
+  }
+  let rest = clean.slice(10, clean.len())
+  let question = rest.find("?") ?? rest.len()
+  let slash = rest.slice(0, question).find("/") ?? question
+  if slash == question {
+    return Invalid("otp: the link has no account")
+  }
+
+  // "Café Olympico:marie@example.com", or only the account.
+  let host = rest.slice(0, slash).lower()
+  let label = url.decode(rest.slice(slash + 1, question))
+  let colon = label.find(":") ?? -1
+  let given = asked(rest.slice(question < rest.len() ? question + 1 : question, rest.len()))
+  let issuer = given["issuer"] ?? (colon < 0 ? "" : label.slice(0, colon).trim())
+
+  Link(issuer, label.slice(colon + 1, label.len()).trim(), secret.from_text(given["secret"] ?? ""), kind_of(host), settings_of(given, host == "steam"), number(given, "counter", 0))
+}
+
+// The values of a link. One that is there twice may mean something else to
+// the phone than to us.
+private fn asked(query: String) -> Map[String, String]! {
+  var out: Map[String, String] = {}
+  for pair in url.pairs_in(query) {
+    let name = pair.name.lower()
+    if out.has(name) {
+      return Invalid("otp: the link has two values for the same name")
+    }
+    out[name] = pair.value
+  }
+  out
+}
+
+private fn kind_of(host: String) -> Kind! {
+  match host {
+    "totp", "steam" -> ByTime
+    "hotp" -> ByCounter
+    _ -> no_kind()
+  }
+}
+
+private fn no_kind() -> Kind! {
+  return Invalid("otp: the link is for neither totp nor hotp")
+}
+
+private fn settings_of(given: Map[String, String], steam_host: Bool) -> Settings! {
+  var s = Settings()
+  if steam_host or (given["encoder"] ?? "").lower() == "steam" {
+    s.signs = settings.Steam
+  }
+  s.hash = hash_of(given["algorithm"] ?? "SHA1")
+  s.digits = s.signs == settings.Steam ? 5 : number(given, "digits", 6)
+  s.period = number(given, "period", 30)
+  s.check()?
+  s
+}
+
+private fn hash_of(name: String) -> Hash! {
+  match Hash.from(name.upper()) {
+    ok(h) -> h
+    err(_) -> no_hash()
+  }
+}
+
+private fn no_hash() -> Hash! {
+  return Invalid("otp: the link asks for an algorithm that is none of SHA1, SHA256 and SHA512")
+}
+
+private fn number(given: Map[String, String], name: String, otherwise: Int) -> Int! {
+  let text = given[name] ?? "{otherwise}"
+  let n = text.len() > 18 ? -1 : text.to_int() ?? -1
+  if n < 0 {
+    return Invalid("otp: the {name} of the link isn't a number")
+  }
+  n
+}

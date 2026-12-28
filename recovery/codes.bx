@@ -1,0 +1,47 @@
+/*
+  recovery/codes.bx: codes on paper, for somebody who lost the phone. An inner
+  part of the otp package: use `import otp`.
+*/
+
+import crypto
+import encoding
+
+// 80 bits each: nobody tries them all, not even with the hashes in hand.
+let BYTES = 10
+
+// New codes, like "k7mf-2xqp-9wrt-h4c8": 1 to 100 of them. Show them once, and
+// store their hashes.
+fn new_codes(count: Int) -> List[String]! {
+  if count < 1 or count > 100 {
+    return Invalid("otp: 1 to 100 recovery codes at a time, not {count}")
+  }
+  let base = encoding.base(encoding.Base32Crockford)
+  var out: List[String] = []
+  for i in 0..count {
+    let signs = base.encode(crypto.random_bytes(BYTES)).lower()
+    out.push("{signs.slice(0, 4)}-{signs.slice(4, 8)}-{signs.slice(8, 12)}-{signs.slice(12, 16)}")
+  }
+  out
+}
+
+// What to store of a code. It has no salt and needs none: a code is random,
+// and not a password that somebody chose.
+fn hash(code: String) -> String {
+  // As people read it from paper: big letters, spaces, o for 0, i and l for 1.
+  let clean = code.len() > 60 ? "" : code.lower().replace("-", "").replace(" ", "").trim().replace("o", "0").replace("i", "1").replace("l", "1")
+  crypto.sha256("otp-recovery:{clean}".to_bytes()).hex()
+}
+
+// Which of the stored hashes is of this code. Take it out of the list: a code
+// is good for once.
+fn find(code: String, hashes: List[String]) -> Int? {
+  let given = hash(code).to_bytes()
+  var found = -1
+  for i in 0..hashes.len() {
+    found = crypto.equal(hashes[i].to_bytes(), given) ? i : found
+  }
+  if found < 0 {
+    return none
+  }
+  found
+}

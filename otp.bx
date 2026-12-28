@@ -1,0 +1,100 @@
+/*
+  otp: the 6-digit codes of a phone, for BinX (TOTP and HOTP).
+
+    import otp
+
+    let secret = otp.new_secret()                          // for a new user
+    let link = otp.link("Café Olympico", "marie@example.com", secret).to_text()?
+    save(secret.to_text())                                 // encrypted
+
+    let codes = otp.totp(otp.secret(saved)?)               // when somebody signs in
+    match codes.check("123456", used) {
+      some(step) -> save_used(step)                        // right; no code twice
+      none -> {}                                           // wrong
+    }
+
+  This file is the door. Codes are in codes/, links in links/ and codes on
+  paper in recovery/.
+*/
+
+import recovery.codes
+
+export codes.hotp.{Hotp}
+export codes.secret.{Secret}
+export codes.settings.{Hash, Settings, Signs}
+export codes.totp.{Totp}
+export links.link.{Kind, Link}
+
+// ================================================================ secrets
+
+// 160 random bits, as RFC 4226 advises.
+fn new_secret() -> Secret {
+  secret.random(20)
+}
+
+// As long as the hash: 20, 32 or 64 bytes.
+fn new_secret_for(hash: Hash) -> Secret {
+  secret.random(match hash {
+    Sha1 -> 20
+    Sha256 -> 32
+    Sha512 -> 64
+  })
+}
+
+// Base32, as `to_text` gives it or as somebody typed it.
+fn secret(text: String) -> Secret! {
+  secret.from_text(text)
+}
+
+fn secret_from_bytes(key: Bytes) -> Secret! {
+  secret.from_bytes(key)
+}
+
+// ================================================================ codes
+
+// Codes by time, as every app shows them: SHA-1, 6 digits, 30 seconds.
+fn totp(secret_: Secret) -> Totp {
+  totp.of(secret_)
+}
+
+fn totp_with(secret_: Secret, settings: Settings) -> Totp! {
+  totp.totp(secret_, settings)
+}
+
+// Codes by a counter.
+fn hotp(secret_: Secret) -> Hotp {
+  hotp.of(secret_)
+}
+
+fn hotp_with(secret_: Secret, settings: Settings) -> Hotp! {
+  hotp.hotp(secret_, settings)
+}
+
+// ================================================================ links
+
+// A link for the QR code that a phone reads. Its fields are settings.
+fn link(issuer: String, account: String, secret_: Secret) -> Link {
+  Link(issuer, account, secret_)
+}
+
+// What an otpauth:// link says.
+fn read_link(text: String) -> Link! {
+  link.read(text)
+}
+
+// ================================================================ codes on paper
+
+// Codes for somebody who lost the phone: "k7mf-2xqp-9wrt-h4c8".
+fn recovery_codes(count: Int) -> List[String]! {
+  codes.new_codes(count)
+}
+
+// What to store of one.
+fn recovery_hash(code: String) -> String {
+  codes.hash(code)
+}
+
+// The place of a code in the stored hashes. Take it out: it's good for once.
+fn find_recovery(code: String, hashes: List[String]) -> Int? {
+  codes.find(code, hashes)
+}

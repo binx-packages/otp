@@ -1,0 +1,132 @@
+// otpauth:// links.
+
+import math
+import otp
+
+let SECRET = "JBSWY3DPEHPK3PXP"
+
+private fn link() -> otp.Link! {
+  otp.link("Café Olympico", "marie@example.com", otp.secret(SECRET)?)
+}
+
+private fn refused(text: String) -> String {
+  match otp.read_link(text) {
+    ok(_) -> ""
+    err(e) -> e.message
+  }
+}
+
+fn test_short_when_all_is_usual() -> ! {
+  assert_eq(link()?.to_text()?, "otpauth://totp/Caf%C3%A9%20Olympico:marie%40example.com?secret={SECRET}&issuer=Caf%C3%A9%20Olympico")
+  var l = link()?
+  l.issuer = ""
+  assert_eq(l.to_text()?, "otpauth://totp/marie%40example.com?secret={SECRET}")
+}
+
+fn test_the_rest_is_said() -> ! {
+  var l = link()?
+  l.issuer = "STM"
+  l.account = "li"
+  l.settings = otp.Settings(hash: otp.Sha256, digits: 8, period: 60)
+  assert_eq(l.to_text()?, "otpauth://totp/STM:li?secret={SECRET}&issuer=STM&algorithm=SHA256&digits=8&period=60")
+  l.kind = otp.ByCounter
+  l.counter = 7
+  assert_eq(l.to_text()?, "otpauth://hotp/STM:li?secret={SECRET}&issuer=STM&algorithm=SHA256&digits=8&counter=7")
+  l.counter = -7
+  assert(l.to_text()?.ends_with("counter=0"))
+  l.settings = otp.Settings(signs: otp.Steam)
+  l.kind = otp.ByTime
+  assert_eq(l.to_text()?, "otpauth://totp/STM:li?secret={SECRET}&issuer=STM&digits=5&encoder=steam")
+}
+
+fn test_what_a_link_cant_say() -> ! {
+  for pair in [["a:b", "li"], ["STM", "a:b"], ["STM", ""], ["STM", "a\nb"], ["a".repeat(201), "li"], ["a\0", "li"]] {
+    var l = link()?
+    l.issuer = pair[0]
+    l.account = pair[1]
+    match l.to_text() {
+      ok(text) -> assert(false, text)
+      err(e) -> assert(e.message.starts_with("otp: "))
+    }
+  }
+  var l = link()?
+  l.settings.digits = 4
+  match l.to_text() {
+    ok(text) -> assert(false, text)
+    err(_) -> {}
+  }
+}
+
+fn test_reading() -> ! {
+  // The issuer in front, the issuer behind, both, none; and other apps' ways.
+  let ways = [
+    ["otpauth://totp/STM:li?secret={SECRET}", "STM|li"],
+    ["otpauth://totp/STM%3A%20li?secret={SECRET}", "STM|li"],
+    ["otpauth://totp/li?secret={SECRET}&issuer=STM", "STM|li"],
+    ["OTPAUTH://TOTP/Old:li?SECRET=jbswy3dpehpk3pxp&Issuer=STM&image=https%3A%2F%2Fexample.com", "STM|li"],
+    ["otpauth://totp/li?secret={SECRET}", "|li"],
+    ["otpauth://totp/?secret={SECRET}", "|"],
+    [" otpauth://totp/STM:a:b/c?secret={SECRET}\n", "STM|a:b/c"]
+  ]
+  for way in ways {
+    let l = otp.read_link(way[0])
+    assert_eq("{l.issuer}|{l.account}", way[1])
+    assert_eq(l.secret.to_text(), SECRET)
+    assert_eq(l.totp()?.settings().digits, 6)
+  }
+  let h = otp.read_link("otpauth://hotp/li?secret={SECRET}&counter=42&algorithm=sha512")
+  assert_eq(h.counter, 42)
+  assert_eq(h.hotp()?.settings().hash.text(), "SHA512")
+}
+
+fn test_the_other_kind() -> ! {
+  match otp.read_link("otpauth://hotp/li?secret={SECRET}")?.totp() {
+    ok(_) -> assert(false, "taken")
+    err(e) -> assert(e.message.contains("hotp()"))
+  }
+  match link()?.hotp() {
+    ok(_) -> assert(false, "taken")
+    err(e) -> assert(e.message.contains("totp()"))
+  }
+}
+
+fn test_links_that_are_refused() {
+  for text in [
+    "",
+    "://",
+    "https://example.com/?secret={SECRET}",
+    "otpauth://",
+    "otpauth://totp",
+    "otpauth://totp?secret={SECRET}/x",
+    "otpauth://sms/li?secret={SECRET}",
+    "otpauth://totp/li",
+    "otpauth://totp/li?secret=",
+    "otpauth://totp/li?secret=1",
+    "otpauth://totp/li?secret={SECRET}&secret={SECRET}",
+    "otpauth://totp/li?secret={SECRET}&digits=4",
+    "otpauth://totp/li?secret={SECRET}&digits=six",
+    "otpauth://totp/li?secret={SECRET}&digits=-6",
+    "otpauth://totp/li?secret={SECRET}&period=0",
+    "otpauth://totp/li?secret={SECRET}&period=99999999999999999999",
+    "otpauth://totp/li?secret={SECRET}&algorithm=MD5",
+    "otpauth://totp/{"a".repeat(3000)}?secret={SECRET}"
+  ] {
+    let said = refused(text)
+    assert(said.starts_with("otp: "), "\"{text}\": {said}")
+    assert(not said.contains(SECRET))
+  }
+}
+
+fn test_random_links() -> ! {
+  let parts = ["otpauth://", "totp", "hotp", "/", "?", "&", "=", ":", "%", "%3A", "%ff", "secret", "issuer", "digits", "6", "é", "\0", SECRET]
+  for i in 0..5000 {
+    var text = i % 2 == 0 ? "otpauth://totp/a?secret={SECRET}" : "otpauth://"
+    for k in 0..math.random_int(0, 15) {
+      text = "{text}{parts[math.random_int(0, parts.len() - 1)]}"
+    }
+    match otp.read_link(text) {
+      ok(l) -> assert_eq(l.secret.to_text().starts_with("JBSW"), true)
+      err(e) -> assert(e.message.starts_with("otp: "), e.message)
+    }
+  }
+}

@@ -1,0 +1,58 @@
+/*
+  bench/speed.bx: nanoseconds for one answer, the best of some rounds. Go and
+  Rust do the same in bench/go and bench/rust; bench/run.sh compares them.
+*/
+
+import otp
+import time
+
+let ROUNDS = 7
+let EACH = 20_000
+let START = 1_800_000_000
+
+private fn best(name: String, work: fn() -> Int) {
+  var least = 1 << 60
+  var sum = 0
+  for round in 0..ROUNDS {
+    let began = time.now_ns()
+    sum = work()
+    let took = time.now_ns() - began
+    least = took < least ? took : least
+  }
+  print("{name}\t{least / EACH}\t{sum}")
+}
+
+fn main() -> ! {
+  let text = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+  for hash in [otp.Sha1, otp.Sha256, otp.Sha512] {
+    let codes = otp.totp_with(otp.secret(text)?, otp.Settings(hash: hash))
+    best("A code, {hash}", fn() -> Int {
+      var sum = 0
+      for i in 0..EACH {
+        sum += codes.code(time.from_unix(START + 30 * i)).byte(5)
+      }
+      sum
+    })
+  }
+
+  let codes = otp.totp(otp.secret(text)?)
+  best("Checking a code", fn() -> Int {
+    var sum = 0
+    for i in 0..EACH {
+      sum += (codes.check_at("123456", 0, time.from_unix(START + 30 * i)) ?? 0) > 0 ? 1 : 0
+    }
+    sum
+  })
+
+  let link = "otpauth://totp/STM:li%40example.com?secret={text}&issuer=STM&algorithm=SHA256&digits=8&period=60"
+  best("Reading a link", fn() -> Int {
+    var sum = 0
+    for i in 0..EACH {
+      match otp.read_link(link) {
+        ok(l) -> sum += l.settings.digits
+        err(_) -> {}
+      }
+    }
+    sum
+  })
+}
