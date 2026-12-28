@@ -31,8 +31,6 @@ match codes.check(codes.now(), 0) {
 binx add github.com/binx-packages/otp
 ```
 
-It needs a BinX with private fields.
-
 ## Contents
 
 - [Turning codes on](#turning-codes-on)

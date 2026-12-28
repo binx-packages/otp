@@ -2,6 +2,6 @@
   "name": "otp",
   "license": "Apache-2.0",
   "dependencies": {
-    "encoding": "../encoding"
+    "encoding": "github.com/binx-packages/encoding@0.1.0"
   }
 }
