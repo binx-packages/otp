@@ -38,4 +38,4 @@ jobs:
       - run: binx check --permissions otp.bx | grep "Nothing reaches the network, files, the environment or other programs."
 
       # The example still runs.
-      - run: cd examples && binx run montreal.bx
+      - run: cd examples && binx run sign_in.bx
