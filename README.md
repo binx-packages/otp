@@ -60,7 +60,17 @@ print(secret.to_text())        // to store: the same without the spaces
 
 **Encrypt the secret** before you store it: who has it can make every code. Unlike a password, it can't be stored as a hash, because you need it to calculate.
 
-This package doesn't draw the QR code, and BinX has no package for it yet. Until then, a JavaScript library on the page can draw it from the link. Don't send the link to a web service that makes pictures: the secret is in it.
+The package [`qr`](https://github.com/binx-packages/qr) draws the code, on your own server:
+
+```binx
+import otp
+import qr
+
+let link = otp.link("Café Olympico", "marie@example.com", secret)
+let picture = qr.make(link.to_text()).svg()       // goes in the page as it is
+```
+
+Don't send the link to a web service that makes pictures: the secret is in it.
 
 ## Signing in
 
@@ -212,7 +222,7 @@ Go's is [pquerna/otp](https://github.com/pquerna/otp) 1.5.0, Rust's [totp-rs](ht
 | A `&` in the issuer of a link | yes | cuts the link | yes |
 | The counter in a link | yes | no | |
 | Codes on paper | yes | no | no |
-| The QR code | no | PNG | PNG |
+| The QR code | with the package `qr`: SVG, PNG, EPS | PNG | PNG |
 
 If you come from Laravel with `pragmarx/google2fa`:
 
@@ -244,7 +254,7 @@ One core checks 600,000 codes a second.
 
 ## Limits
 
-- **No QR code.** Neither has BinX a package for it yet.
+- **No QR code of its own**, so a program that only checks codes stays small: the package [`qr`](https://github.com/binx-packages/qr) draws it.
 - **The package stores nothing.** It can't know which code was used, unless you store the step.
 - **No list of codes from Google Authenticator's export** (`otpauth-migration://`).
 - **Names in a link** have up to 200 letters and no `:`, which separates them. A link has up to 2000 letters.
