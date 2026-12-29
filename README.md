@@ -1,6 +1,6 @@
 # otp
 
-The 6-digit codes that a phone shows, for [BinX](https://binx-lang.org): TOTP and HOTP, as in Google Authenticator, Microsoft Authenticator, 1Password and Aegis. In Laravel this is what Fortify and `pragmarx/google2fa` do.
+The 6-digit codes that a phone shows, for [BinX](https://binx-lang.org): TOTP and HOTP, as in Google Authenticator, Microsoft Authenticator, 1Password and Aegis.
 
 ```binx
 import otp
@@ -40,7 +40,7 @@ binx add github.com/binx-packages/otp
 - [Links](#links)
 - [Every setting](#every-setting)
 - [Everything there is](#everything-there-is)
-- [Compared with Go, Rust and Laravel](#compared-with-go-rust-and-laravel)
+- [Compared with other libraries](#compared-with-other-libraries)
 - [Speed](#speed)
 - [Limits](#limits)
 - [Tests](#tests)
@@ -204,7 +204,7 @@ What is out of its limits is an error of `totp_with`, `hotp_with`, `to_text` and
 | `to_text()` | The link |
 | `totp()`, `hotp()` | The codes it's for |
 
-## Compared with Go, Rust and Laravel
+## Compared with other libraries
 
 Go's is [pquerna/otp](https://github.com/pquerna/otp) 1.5.0, Rust's [totp-rs](https://crates.io/crates/totp-rs) 5.7.2.
 
